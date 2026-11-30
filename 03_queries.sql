@@ -45,6 +45,7 @@ INNER JOIN users u ON d.user_id = u.user_id
 ORDER BY u.user_id ASC, d.drawer_id ASC;
 
 -- [쿼리 6 - INNER JOIN 3중 조인] '코딩하는민수' 회원이 저장한 모든 콘텐츠 제목과 소속 서랍장, 상태를 조회한다.
+-- [단계 분해] 1단계(입력): items(15행)-drawers(12행)-users(10행) PK/FK INNER JOIN -> 2단계(필터): nickname='코딩하는민수' 추출 -> 3단계(출력): saved_at 내림차순 정렬
 SELECT u.nickname, d.drawer_name, i.title, i.content_type, i.status, i.rating
 FROM items i
 INNER JOIN drawers d ON i.drawer_id = d.drawer_id
@@ -71,6 +72,7 @@ ORDER BY i.item_id ASC;
 -- -----------------------------------------------------------------
 
 -- [쿼리 9 - COUNT, GROUP BY] 콘텐츠 유형(ARTICLE, DOCS, VIDEO, BOOK)별 저장 개수와 평균 평점을 집계한다.
+-- [NULL 처리 전략] COUNT(*)는 미평가(rating IS NULL) 행도 포함하여 전체 콘텐츠 수를 세고, AVG(rating)는 SQL 표준에 따라 NULL을 자동 제외하여 실제 평가된 항목만의 평균을 계산함
 SELECT
     content_type,
     COUNT(*) AS item_count,
@@ -80,6 +82,7 @@ GROUP BY content_type
 ORDER BY item_count DESC;
 
 -- [쿼리 10 - COUNT, SUM, GROUP BY] 회원별 보유 서랍장 수와 공개 서랍장 합계를 집계한다.
+-- [NULL 처리 전략] LEFT JOIN으로 서랍장이 0개인 회원도 유지하며, COUNT(d.drawer_id)는 NULL을 0으로 집계하고 CASE문으로 공개 합계를 산출함
 SELECT
     u.user_id,
     u.nickname,
@@ -108,6 +111,7 @@ ORDER BY avg_rating DESC;
 -- -----------------------------------------------------------------
 
 -- [쿼리 12 - 서브쿼리] 전체 평가된 아이템의 평균 평점보다 높은 평점을 받은 아이템 목록을 조회한다.
+-- [단계 분해] 1단계(내부 서브쿼리): rating IS NOT NULL 조건으로 전체 평균(약 4.17) 산출 -> 2단계(외부 필터): 평균 초과 행 필터링 -> 3단계(출력): 평점 내림차순 정렬
 SELECT item_id, title, content_type, rating
 FROM items
 WHERE rating > (
@@ -128,7 +132,7 @@ SET status = 'DONE',
     rating = 5
 WHERE item_id = 8;
 
--- 수정 결과 확인용 조회 (제출 캡처 시 함께 포함 권장)
+-- 수정 결과 확인용 조회
 SELECT item_id, title, status, rating FROM items WHERE item_id = 8;
 
 -- [쿼리 14 - DELETE] 이미 완료 처리(is_completed = 1)된 알림 중 '2026-11-10' 이전에 설정된 오래된 알림을 삭제한다.
@@ -144,4 +148,12 @@ SELECT reminder_id, item_id, remind_at, is_completed FROM reminders ORDER BY rem
 -- [6] 인덱스 생성 및 실행 계획 확인 (1개)
 -- -----------------------------------------------------------------
 
--- [쿼리 15 - INDEX] 사용자별 서랍장 내 콘텐츠의 읽기 상태(status) 필터링 및 최신 저장순(saved_at) 조회 성능을 높이기 위해 복합 인덱
+-- [쿼리 15 - INDEX] 사용자별 서랍장 내 콘텐츠의 읽기 상태(status) 필터링 및 최신 저장순(saved_at) 조회 성능을 높이기 위해 복합 인덱스를 생성한다.
+CREATE INDEX idx_items_drawer_status_saved
+ON items (drawer_id, status, saved_at);
+
+-- 인덱스 적용 후 실행 계획(EXPLAIN) 확인 (MySQL 전용 문법)
+EXPLAIN SELECT item_id, title, saved_at
+FROM items
+WHERE drawer_id = 1 AND status = 'DONE'
+ORDER BY saved_at DESC;
